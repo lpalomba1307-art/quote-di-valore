@@ -283,7 +283,7 @@ const ANG={m:'Pochi',n:'Normali',p:'Tanti'};
 const adjOf=op=>({hA:MUL[op.hA||'n'],hD:MUL[op.hD||'n'],aA:MUL[op.aA||'n'],aD:MUL[op.aD||'n'],rit:RITM[op.rit||'n'],ang:ANGM[op.ang||'n'],tot:num(op.tot)||0});
 const PRED={'1':(x,y)=>x>y,X:(x,y)=>x===y,'2':(x,y)=>x<y,'1X':(x,y)=>x>=y,X2:(x,y)=>x<=y,'12':(x,y)=>x!==y,O15:(x,y)=>x+y>1,O:(x,y)=>x+y>2,U:(x,y)=>x+y<3,U35:(x,y)=>x+y<4,GG:(x,y)=>x*y>0,NG:(x,y)=>x*y===0};
 const nm=id=>id.split('+').map(t=>SEGNI[t]||t).join(' + ');
-const COMBO=['1X','X2','1','2'].flatMap(r=>['O15','O','U35'].map(t=>r+'+'+t));
+const COMBO=[...['1X','X2','1','2'].flatMap(r=>['O15','O','U35'].map(t=>r+'+'+t)),'1X+U','X2+U'];
 /* Multigol di squadra: gol della sola squadra di casa (C) o ospite (T) in un intervallo */
 const MG=['1-2','1-3','1-4','1-5','2-3','2-4','2-5','2-6'];
 for(const c of ['C','T'])for(const r of MG){const [lo,hi]=r.split('-').map(Number);PRED['M'+c+r]=c==='C'?(x,y)=>x>=lo&&x<=hi:(x,y)=>y>=lo&&y<=hi}
