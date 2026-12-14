@@ -306,6 +306,8 @@ function fitN(ms,now,hf,af){
   return{B,T};
 }
 const mn=(N,h,a,div)=>{const b=N.B[div],H=N.T[h],A=N.T[a],e=+$('hf').value,p=x=>Math.pow(x,e);return b&&H&&A&&H.w>4&&A.w>4?[b.h*H.f*p(H.bfH)*A.g*p(A.bgA),b.a*A.f*p(A.bfA)*H.g*p(H.bgH)]:null};
+/* Chi ha di più tra casa e ospite (angoli o tiri): differenza di due Poisson */
+const skel=(a,b)=>{const n=60,pa=[Math.exp(-a)],pb=[Math.exp(-b)];for(let k=1;k<n;k++){pa[k]=pa[k-1]*a/k;pb[k]=pb[k-1]*b/k}let h=0,d=0,v=0;for(let x=0;x<n;x++)for(let y=0;y<n;y++){const p=pa[x]*pb[y];if(x>y)h+=p;else if(x===y)d+=p;else v+=p}const s=h+d+v;return[h/s,d/s,v/s]};
 const pCdf=(mu,k)=>{let p=Math.exp(-mu),s=p;for(let i=1;i<=k;i++){p*=mu/i;s+=p}return s};
 
 /* Tutti i mercati di una partita, con la tua analisi e le quote Eplay24 che inserisci */
@@ -325,11 +327,12 @@ function marketsHtml(i,f,P,op,N){
   hd('Multigol squadre');for(const c of ['C','T'])for(const r of MG)add('M'+c+r,'MG '+(c==='C'?'casa ':'trasferta ')+r,prob('M'+c+r));
   for(const [g,t,d,pw] of CNT){
     const m=mn(N[g],f.h,f.a,f.div),L=num((op.l||{})[g])||d,z=a.rit*(g==='C'?a.ang:1);
-    const mu=m?z*(m[0]*Math.pow(a.hA*a.aD,pw)+m[1]*Math.pow(a.aA*a.hD,pw)):0;
+    const mh=m?z*m[0]*Math.pow(a.hA*a.aD,pw):0,ma=m?z*m[1]*Math.pow(a.aA*a.hD,pw):0,mu=mh+ma;
     out.push(`<tr><th colspan="5">${t}${m?` (attesi ${fmt(mu,1)})`:' (dati non disponibili)'} · linea <input type="number" step="0.5" min="0.5" data-i="${i}" data-n="l:${g}" value="${L}" aria-label="Linea ${t}"></th></tr>`);
     if(!m)continue;
     const po=1-pCdf(mu,Math.floor(L));
     add(g+'O'+L,'Over '+fmt(L,1),po);add(g+'U'+L,'Under '+fmt(L,1),1-po);
+    if(g!=='T'){const r=skel(mh,ma),w=g==='C'?'angoli':'tiri totali';['1 casa','X pari','2 trasferta'].forEach((n,j)=>add(g+'1X2'[j],'1X2 '+w+': '+n,r[j]))}
   }
   opList[i].bets=all.slice();
   const b=all.sort((x,y)=>y.ev-x.ev)[0];
