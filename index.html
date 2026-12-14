@@ -284,6 +284,9 @@ const adjOf=op=>({hA:MUL[op.hA||'n'],hD:MUL[op.hD||'n'],aA:MUL[op.aA||'n'],aD:MU
 const PRED={'1':(x,y)=>x>y,X:(x,y)=>x===y,'2':(x,y)=>x<y,'1X':(x,y)=>x>=y,X2:(x,y)=>x<=y,'12':(x,y)=>x!==y,O15:(x,y)=>x+y>1,O:(x,y)=>x+y>2,U:(x,y)=>x+y<3,U35:(x,y)=>x+y<4,GG:(x,y)=>x*y>0,NG:(x,y)=>x*y===0};
 const nm=id=>id.split('+').map(t=>SEGNI[t]||t).join(' + ');
 const COMBO=['1X','X2','1','2'].flatMap(r=>['O15','O','U35'].map(t=>r+'+'+t));
+/* Multigol di squadra: gol della sola squadra di casa (C) o ospite (T) in un intervallo */
+const MG=['1-2','1-3','1-4','1-5','2-3','2-4','2-5','2-6'];
+for(const c of ['C','T'])for(const r of MG){const [lo,hi]=r.split('-').map(Number);PRED['M'+c+r]=c==='C'?(x,y)=>x>=lo&&x<=hi:(x,y)=>y>=lo&&y<=hi}
 const CNT=[['C','Angoli totali',9.5,.5],['T','Tiri in porta totali',8.5,1],['S','Tiri totali',24.5,1]];
 const CF={C:['HC','AC'],T:['HST','AST'],S:['HS','AS']};
 /* Angoli e tiri: media di squadra (fatti/subiti) rispetto alla media del campionato */
@@ -319,6 +322,7 @@ function marketsHtml(i,f,P,op,N){
   };
   hd('Esito e gol');for(const id of ['1','X','2','1X','X2','12','O15','O','U','U35','GG','NG'])add(id,nm(id),prob(id));
   hd('Combo');for(const id of COMBO)add(id,nm(id),prob(id));
+  hd('Multigol squadre');for(const c of ['C','T'])for(const r of MG)add('M'+c+r,'MG '+(c==='C'?'casa ':'trasferta ')+r,prob('M'+c+r));
   for(const [g,t,d,pw] of CNT){
     const m=mn(N[g],f.h,f.a,f.div),L=num((op.l||{})[g])||d,z=a.rit*(g==='C'?a.ang:1);
     const mu=m?z*(m[0]*Math.pow(a.hA*a.aD,pw)+m[1]*Math.pow(a.aA*a.hD,pw)):0;
