@@ -77,16 +77,18 @@ td input[type=number],th input[type=number]{width:6em;padding:4px 6px}th input[t
 <div class="row">
 <label>Memoria del modello<select id="hl"><option value="90">Breve (3 mesi)</option><option value="180" selected>Media (6 mesi)</option><option value="365">Lunga (1 anno)</option></select></label>
 <label>Quanto contano i tiri in porta<select id="alpha"><option value="0">Niente, solo gol</option><option value="0.5" selected>Metà</option><option value="0.8">Molto</option></select></label>
+<label>Peso del fattore casa/trasferta<select id="hf"><option value="0">Spento</option><option value="0.5" selected>Moderato</option><option value="1">Pieno</option></select></label>
 <button type="button" id="tune">Trova le impostazioni migliori</button>
 <button type="button" id="run">Esegui il backtest</button>
 </div>
-<p class="muted">La ricerca prova 9 combinazioni sull'anno precedente a quello del backtest, così il controllo resta onesto. Servono circa 4 o 5 stagioni e può richiedere un po' di tempo.</p>
+<p class="muted">La ricerca prova 9 combinazioni, poi sceglie anche il peso del fattore casa/trasferta, sull'anno precedente a quello del backtest, così il controllo resta onesto. Servono circa 4 o 5 stagioni e può richiedere un po' di tempo.</p>
 <div id="tuned" role="status"></div>
 <div id="bt"></div>
 </section>
 
 <section class="muted">
 <p><b>Come calcola.</b> Poisson con forze di attacco e difesa stimate da gol e tiri in porta, fattore campo per campionato e correzione di Dixon-Coles. Le partite vecchie pesano meno (dipende dalla memoria scelta) e si usano al massimo 3 anni. Le seconde divisioni servono a valutare le neopromosse. Valore = probabilità × quota − 1.</p>
+<p><b>Fattore casa e trasferta.</b> Per ogni squadra si misura quanto gol, tiri in porta e angoli (fatti e subiti) in casa e in trasferta si discostano da ciò che prevede la sua forza generale, con un richiamo verso la media perché le gare sono poche. I fattori li calcola il programma da solo per ogni squadra. Il pulsante «Trova le impostazioni migliori» sceglie anche quanto pesarli (spento, moderato, pieno).</p>
 <p><b>Angoli e tiri.</b> Medie pesate per squadra con richiamo verso la media del campionato, poi Poisson sul totale: stima grezza, più incerta di quella sui gol. Le combo usano la stessa griglia di punteggi del modello, quindi la correlazione tra esito e gol è già inclusa.</p>
 <p><b>xG.</b> Non sono nei file di football-data. Se hai un CSV con le colonne Div, Date, HomeTeam, AwayTeam, HxG, AxG (stessi nomi delle squadre, date come 14/12/2026), caricalo insieme agli altri e sostituirà i tiri in porta.</p>
 <p><b>Limiti.</b> Il modello ignora infortuni, formazioni, mercato e motivazioni. Le stime sulle neopromosse restano le più incerte. Un valore oltre il 25% di solito è un errore del modello. Le quote del file possono differire da quelle del tuo bookmaker: confronta la quota minima.</p>
@@ -176,6 +178,15 @@ function fit(ms,now){
     for(const {m,w,yh} of data){g[m.div]=(g[m.div]||0)+w*yh;e[m.div]=(e[m.div]||0)+w*T[m.h].a*T[m.a].d}
     for(const k in H)H[k]=g[k]/e[k];
   }
+  /* fattori casa/trasferta: quanto la squadra rende più o meno del previsto dalla sua forza generale */
+  const S={},sx=n=>S[n]||(S[n]={ha:[0,0],hd:[0,0],aa:[0,0],ad:[0,0],hw:0,aw:0});
+  for(const {m,w,yh,ya} of data){
+    const l=H[m.div]*T[m.h].a*T[m.a].d,u=T[m.a].a*T[m.h].d,x=sx(m.h),y=sx(m.a);
+    x.ha[0]+=w*yh;x.ha[1]+=w*l;x.hd[0]+=w*ya;x.hd[1]+=w*u;x.hw+=w;
+    y.aa[0]+=w*ya;y.aa[1]+=w*u;y.ad[0]+=w*yh;y.ad[1]+=w*l;y.aw+=w;
+  }
+  const bo=([o,e],w)=>w>0&&e>0?(o+10*e/w)/(e+10*e/w):1;
+  for(const n of names){const x=S[n];T[n].B={ha:bo(x.ha,x.hw),hd:bo(x.hd,x.hw),aa:bo(x.aa,x.aw),ad:bo(x.ad,x.aw)}}
   let rho=0,best=-Infinity;
   for(let r=-.2;r<=.1001;r+=.01){
     let ll=0;
@@ -186,7 +197,7 @@ function fit(ms,now){
     }
     if(ll>best){best=ll;rho=r}
   }
-  return{T,H,rho};
+  return{T,H,rho,e:+$('hf').value};
 }
 function tau(x,y,l,u,r){
   if(x===0&&y===0)return 1-l*u*r;
@@ -195,10 +206,11 @@ function tau(x,y,l,u,r){
   if(x===1&&y===1)return 1-r;
   return 1;
 }
+const bf=(t,k,e)=>t.B?Math.pow(t.B[k],e||0):1;
 function probs(model,h,a,div,adj){
   const H=model.T[h],A=model.T[a];
   if(!H||!A||H.n<5||A.n<5)return null;
-  let l=(typeof model.H==='number'?model.H:model.H[div]||1.3)*H.a*A.d,u=A.a*H.d;
+  let l=(typeof model.H==='number'?model.H:model.H[div]||1.3)*H.a*A.d*bf(H,'ha',model.e)*bf(A,'ad',model.e),u=A.a*H.d*bf(A,'aa',model.e)*bf(H,'hd',model.e);
   if(adj){l*=adj.hA*adj.aD*adj.rit;u*=adj.aA*adj.hD*adj.rit;if(adj.tot>0){const k=adj.tot/(l+u);l*=k;u*=k}}
   const pois=m=>{const p=[Math.exp(-m)];for(let k=1;k<=10;k++)p[k]=p[k-1]*m/k;return p};
   const ph=pois(l),pa=pois(u),P={1:0,X:0,2:0,O:0,U:0,O15:0,U35:0},G=[];let tot=0;
@@ -280,15 +292,17 @@ function fitN(ms,now,hf,af){
   const d=ms.filter(m=>m.r[hf]&&m.r[af]).map(m=>({m,w:Math.pow(.5,(now-m.t)/DAY/hl),y:+m.r[hf],z:+m.r[af]}));
   for(const {m,w,y,z} of d){const b=B[m.div]||(B[m.div]={h:0,a:0,w:0});b.h+=w*y;b.a+=w*z;b.w+=w}
   for(const k in B){B[k].h/=B[k].w;B[k].a/=B[k].w}
-  const get=n=>T[n]||(T[n]={f:0,g:0,w:0});
+  const get=n=>T[n]||(T[n]={f:0,g:0,w:0,hf:0,hg:0,hw:0,af:0,ag:0,aw:0});
   for(const {m,w,y,z} of d){
     const b=B[m.div],H=get(m.h),A=get(m.a);
     H.f+=w*y/b.h;H.g+=w*z/b.a;A.f+=w*z/b.a;A.g+=w*y/b.h;H.w+=w;A.w+=w;
+    H.hf+=w*y/b.h;H.hg+=w*z/b.a;H.hw+=w;A.af+=w*z/b.a;A.ag+=w*y/b.h;A.aw+=w;
   }
-  for(const n in T){const t=T[n];t.f=(t.f+K)/(t.w+K);t.g=(t.g+K)/(t.w+K)}
+  for(const n in T){const t=T[n];t.f=(t.f+K)/(t.w+K);t.g=(t.g+K)/(t.w+K);
+    t.bfH=(t.hf+K*t.f)/(t.hw+K)/t.f;t.bgH=(t.hg+K*t.g)/(t.hw+K)/t.g;t.bfA=(t.af+K*t.f)/(t.aw+K)/t.f;t.bgA=(t.ag+K*t.g)/(t.aw+K)/t.g}
   return{B,T};
 }
-const mn=(N,h,a,div)=>{const b=N.B[div],H=N.T[h],A=N.T[a];return b&&H&&A&&H.w>4&&A.w>4?[b.h*H.f*A.g,b.a*A.f*H.g]:null};
+const mn=(N,h,a,div)=>{const b=N.B[div],H=N.T[h],A=N.T[a],e=+$('hf').value,p=x=>Math.pow(x,e);return b&&H&&A&&H.w>4&&A.w>4?[b.h*H.f*p(H.bfH)*A.g*p(A.bgA),b.a*A.f*p(A.bfA)*H.g*p(H.bgH)]:null};
 const pCdf=(mu,k)=>{let p=Math.exp(-mu),s=p;for(let i=1;i<=k;i++){p*=mu/i;s+=p}return s};
 
 /* Tutti i mercati di una partita, con la tua analisi e le quote Eplay24 che inserisci */
@@ -317,6 +331,13 @@ function marketsHtml(i,f,P,op,N){
   const head=!b?'<p class="muted">Inserisci le quote di Eplay24 per vedere dove c\'è valore.</p>':b.ev<min?'<p>Nessuna delle quote inserite raggiunge il valore minimo.</p>':`<p><b>Miglior valore con le tue quote:</b> ${b.label} a ${fmt(b.qq)}, ${pct(b.ev)}${b.ev>.25?' <span class="sus">sospetto: ricontrolla la tua analisi</span>':''}.</p>`;
   return head+'<div class="scroll"><table><thead><tr><th>Mercato</th><th>Prob.</th><th>Quota minima</th><th>Quota Eplay24</th><th>Valore</th></tr></thead><tbody>'+out.join('')+'</tbody></table></div>';
 }
+const sg=x=>(x>=1?'+':'−')+fmt(Math.abs(x-1)*100,0)+'%';
+function hfLine(M,N,f){
+  const H=M.T[f.h],A=M.T[f.a],t=N.T.T,c=N.C.T;
+  if(!H||!A||!H.B||!A.B)return'';
+  const v=(o,k)=>o&&o[k]?sg(o[k]):'n.d.',e=+$('hf').value;
+  return `<p class="muted">Fattore casa ${esc(f.h)}: gol fatti ${sg(H.B.ha)}, gol subiti ${sg(H.B.hd)}, tiri in porta ${v(t[f.h],'bfH')}, angoli ${v(c[f.h],'bfH')}.<br>Fattore trasferta ${esc(f.a)}: gol fatti ${sg(A.B.aa)}, gol subiti ${sg(A.B.ad)}, tiri in porta ${v(t[f.a],'bfA')}, angoli ${v(c[f.a],'bfA')}.<br>Rispetto a ciò che prevede la forza generale della squadra. ${e?'Applicato con peso '+(e===1?'pieno':'moderato')+'.':'Non applicato (spento).'}</p>`;
+}
 let opList=[];
 function refresh(i){
   const {f,M,N}=opList[i],op=opinions[opKey(f)]||{},P=probs(M,f.h,f.a,f.div,adjOf(op));
@@ -330,9 +351,9 @@ function renderOpinions(next){
     return{f,M,N,ok:!!probs(M,f.h,f.a,f.div)};
   }).filter(x=>x.ok);
   const sel=(i,name,label,map,val)=>`<label>${label}<select id="op-${name}-${i}" data-i="${i}" data-n="${name}">`+Object.entries(map).sort((a,b)=>name==='w'?a[0]-b[0]:name==='res'?ORDER.indexOf(a[0])-ORDER.indexOf(b[0]):0).map(([k,v])=>`<option value="${k}"${k===val?' selected':''}>${v}</option>`).join('')+'</select></label>';
-  $('opinions').innerHTML=(demo?'<p><span class="tag">ESEMPIO con squadre inventate</span></p>':'')+(opList.map(({f},i)=>{
+  $('opinions').innerHTML=(demo?'<p><span class="tag">ESEMPIO con squadre inventate</span></p>':'')+(opList.map(({f,M,N},i)=>{
     const op=opinions[opKey(f)]||{},h=esc(f.h),a=esc(f.a);
-    return `<div class="match"><p><b>${h} – ${a}</b> <span class="muted">${LEGHE[f.div]}, ${day(f.t)}</span></p><div class="row">${sel(i,'res','Risultato',RIS,op.res||'')}${sel(i,'gol','Gol',GOL,op.gol||'')}${sel(i,'w','Quanto sei sicuro',FID,op.w||'0.2')}${sel(i,'st','Tipo di giocata',STILE,op.st||'safe')}</div>
+    return `<div class="match"><p><b>${h} – ${a}</b> <span class="muted">${LEGHE[f.div]}, ${day(f.t)}</span></p>${hfLine(M,N,f)}<div class="row">${sel(i,'res','Risultato',RIS,op.res||'')}${sel(i,'gol','Gol',GOL,op.gol||'')}${sel(i,'w','Quanto sei sicuro',FID,op.w||'0.2')}${sel(i,'st','Tipo di giocata',STILE,op.st||'safe')}</div>
 <details><summary>Analisi approfondita: assenze, solidità, ritmo</summary><div class="row">${sel(i,'hA','Attacco '+h,ATT,op.hA||'n')}${sel(i,'hD','Difesa '+h,DIF,op.hD||'n')}${sel(i,'aA','Attacco '+a,ATT,op.aA||'n')}${sel(i,'aD','Difesa '+a,DIF,op.aD||'n')}${sel(i,'rit','Ritmo della partita',RIT,op.rit||'n')}${sel(i,'ang','Angoli',ANG,op.ang||'n')}<label>Gol attesi totali (facoltativo)<input type="number" step="0.1" min="0.5" max="6" data-i="${i}" data-n="tot" value="${op.tot||''}"></label></div></details>
 <div id="sug-${i}"></div><details><summary>Tutti i mercati e quote Eplay24</summary><div id="mk-${i}"></div></details></div>`;
   }).join('')||'<p class="muted">Nessuna partita in programma da valutare.</p>');
@@ -403,7 +424,7 @@ async function walk(start,end,step,visit){
 }
 const outcome=m=>m.hg>m.ag?'1':m.hg<m.ag?'2':'X';
 const lastTop=()=>results.reduce((x,m)=>LEGHE[m.div]?Math.max(x,m.t):x,0);
-function busy(on){for(const id of ['run','tune','files','hl','alpha','book','minev','maxodd'])$(id).disabled=on}
+function busy(on){for(const id of ['run','tune','files','hl','alpha','hf','book','minev','maxodd'])$(id).disabled=on}
 
 async function backtest(){
   const {book,min,max}=settings();
@@ -446,8 +467,16 @@ async function tune(){
     $('tuned').innerHTML='<p>Dati insufficienti per la ricerca: carica almeno 4 stagioni.</p>';return;
   }
   $('hl').value=best.hl;$('alpha').value=best.alpha;
+  let bh=null;
+  for(const hf of ['0','0.5','1']){
+    $('hf').value=hf;$('tuned').textContent='Provo il peso del fattore casa/trasferta…';
+    let ll=0,n=0;
+    await walk(end-365*DAY,end,28*DAY,(P,m)=>{ll-=Math.log(P[outcome(m)]);n++});
+    if(n&&(!bh||ll/n<bh.ll))bh={hf,ll:ll/n,n};
+  }
+  if(bh){$('hf').value=bh.hf;best.ll=bh.ll;best.n=bh.n}
   const name=id=>$(id).selectedOptions[0].textContent;
-  $('tuned').innerHTML=`<p>Impostazioni scelte: memoria <b>${name('hl')}</b>, tiri in porta <b>${name('alpha')}</b> (log loss ${fmt(best.ll,3)} su ${best.n} partite). Ora esegui il backtest.</p>`;
+  $('tuned').innerHTML=`<p>Impostazioni scelte: memoria <b>${name('hl')}</b>, tiri in porta <b>${name('alpha')}</b>, fattore casa/trasferta <b>${name('hf')}</b> (log loss ${fmt(best.ll,3)} su ${best.n} partite). Ora esegui il backtest.</p>`;
   renderPicks();
 }
 
@@ -492,7 +521,7 @@ $('files').addEventListener('change',async e=>{
     $('bt').innerHTML='';renderPicks();
   }catch(err){$('status').textContent='Impossibile leggere i file: '+err.message}
 });
-for(const id of ['book','minev','maxodd','hl','alpha'])$(id).addEventListener('change',()=>{$('bt').innerHTML='';renderPicks()});
+for(const id of ['book','minev','maxodd','hl','alpha','hf'])$(id).addEventListener('change',()=>{$('bt').innerHTML='';renderPicks()});
 async function job(fn){
   busy(true);
   try{await fn()}catch(err){$('bt').innerHTML='<p>Calcolo non riuscito: '+esc(err.message)+'</p>'}
