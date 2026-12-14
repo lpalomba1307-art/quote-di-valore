@@ -56,7 +56,7 @@ td input[type=number],th input[type=number]{width:6em;padding:4px 6px}th input[t
 
 <section class="panel">
 <h2>2. La schedina</h2>
-<p>Partite di oggi e dei 3 giorni successivi.</p>
+<p>Partite di oggi e dei 3 giorni successivi. Le giocate di cui hai scritto la quota Eplay24 nella sezione 3 entrano qui, calcolate con la tua analisi.</p>
 <div class="row">
 <label>Quote<select id="book"><option value="B365">Bet365</option><option value="Avg">Media bookmaker</option><option value="Max">Migliore disponibile</option></select></label>
 <label>Valore minimo (%)<input type="number" id="minev" value="5" min="0" max="50"></label>
@@ -317,7 +317,7 @@ function marketsHtml(i,f,P,op,N){
   const hd=t=>out.push(`<tr><th colspan="5">${t}</th></tr>`);
   const add=(id,label,p)=>{
     const qq=num(q[id])>1?num(q[id]):null,ev=qq?p*qq-1:null,hint=odd(f.r,book,id);
-    if(ev!==null)all.push({label,qq,ev});
+    if(ev!==null)all.push({id,label,qq,ev,p});
     out.push(`<tr><td>${label}</td><td>${fmt(100*p,0)}%</td><td>${fmt((1+min)/p)}</td><td><input type="number" step="0.01" min="1.01" inputmode="decimal" data-i="${i}" data-n="q:${id}" value="${qq||''}" placeholder="${hint?fmt(hint):''}" aria-label="Quota Eplay24 ${label}"></td><td class="${ev>.25?'sus':ev>=min?'ev':''}">${ev===null?'':pct(ev)}</td></tr>`);
   };
   hd('Esito e gol');for(const id of ['1','X','2','1X','X2','12','O15','O','U','U35','GG','NG'])add(id,nm(id),prob(id));
@@ -331,6 +331,7 @@ function marketsHtml(i,f,P,op,N){
     const po=1-pCdf(mu,Math.floor(L));
     add(g+'O'+L,'Over '+fmt(L,1),po);add(g+'U'+L,'Under '+fmt(L,1),1-po);
   }
+  opList[i].bets=all.slice();
   const b=all.sort((x,y)=>y.ev-x.ev)[0];
   const head=!b?'<p class="muted">Inserisci le quote di Eplay24 per vedere dove c\'è valore.</p>':b.ev<min?'<p>Nessuna delle quote inserite raggiunge il valore minimo.</p>':`<p><b>Miglior valore con le tue quote:</b> ${b.label} a ${fmt(b.qq)}, ${pct(b.ev)}${b.ev>.25?' <span class="sus">sospetto: ricontrolla la tua analisi</span>':''}.</p>`;
   return head+'<div class="scroll"><table><thead><tr><th>Mercato</th><th>Prob.</th><th>Quota minima</th><th>Quota Eplay24</th><th>Valore</th></tr></thead><tbody>'+out.join('')+'</tbody></table></div>';
@@ -368,7 +369,7 @@ $('opinions').addEventListener('change',e=>{
   const key=opKey(opList[i].f),op=opinions[key]||(opinions[key]={}),[sec,k]=n.split(':');
   if(k)(op[sec]||(op[sec]={}))[k]=e.target.value;else op[n]=e.target.value;
   if(!demo)try{localStorage.setItem('opinioni',JSON.stringify(opinions))}catch(err){}
-  refresh(+i);
+  refresh(+i);drawPicks();
 });
 
 /* Al massimo una giocata per partita e per mercato */
@@ -396,12 +397,20 @@ function renderPicks(){
     seen.push([f,!['1','X','2','O','U'].some(k=>odd(f.r,book,k))?'quote mancanti nel file':found.length?'in schedina':'nessuna quota supera i filtri']);
     for(const b of found)rows.push({f,...b});
   }
-  rows.sort((a,b)=>b.ev-a.ev);
+  pickState={next,rows,seen,skipped};drawPicks();
+}
+let pickState={next:[],rows:[],seen:[],skipped:0};
+/* Schedina: giocate automatiche (quote dei file) più quelle con la quota Eplay24 inserita a mano */
+function drawPicks(){
+  const {min,max}=settings(),{next,seen,skipped}=pickState,man=[];
+  opList.forEach(({f,bets})=>{for(const b of bets||[])if(b.ev>=min&&b.qq<=max)man.push({f,name:b.label,p:b.p,q:b.qq,ev:b.ev,man:1,k:b.id})});
+  const id=x=>[x.f.div,x.f.t,x.f.h,x.k].join('|'),mk=new Set(man.map(id));
+  const rows=[...pickState.rows.filter(x=>!mk.has(id(x))),...man].sort((a,b)=>b.ev-a.ev);
   let html=demo?'<p><span class="tag">ESEMPIO con squadre inventate: carica i tuoi file</span></p>':'';
   if(!next.length)html+='<p>Nessuna partita in programma nei file. Controlliamo oggi e i 3 giorni successivi: scarica di nuovo <b>fixtures.csv</b>, oppure non ci sono partite in questi giorni.</p>';
   else if(!rows.length)html+=`<p>Nessuna giocata supera i tuoi filtri su ${next.length} partite. Non puntare è una risposta valida.</p>`;
   else html+='<div class="scroll"><table><thead><tr><th>Partita</th><th>Segno</th><th>Probabilità</th><th>Quota</th><th>Quota minima</th><th>Valore</th></tr></thead><tbody>'+
-    rows.map(x=>`<tr><td>${esc(x.f.h)} – ${esc(x.f.a)}<br><span class="muted">${LEGHE[x.f.div]}, ${day(x.f.t)}</span></td><td>${SEGNI[x.k]}</td><td>${fmt(100*x.p,0)}%</td><td>${fmt(x.q)}</td><td>${fmt((1+min)/x.p)}</td><td class="${x.ev>.25?'sus':'ev'}">${pct(x.ev)}${x.ev>.25?' sospetto':''}</td></tr>`).join('')+'</tbody></table></div>';
+    rows.map(x=>`<tr><td>${esc(x.f.h)} – ${esc(x.f.a)}<br><span class="muted">${LEGHE[x.f.div]}, ${day(x.f.t)}</span></td><td>${x.name||SEGNI[x.k]}${x.man?'<br><span class="muted">tua quota</span>':''}</td><td>${fmt(100*x.p,0)}%</td><td>${fmt(x.q)}</td><td>${fmt((1+min)/x.p)}</td><td class="${x.ev>.25?'sus':'ev'}">${pct(x.ev)}${x.ev>.25?' sospetto':''}</td></tr>`).join('')+'</tbody></table></div>';
   if(skipped)html+=`<p class="muted">${skipped} partite escluse: una squadra ha meno di 5 gare nei dati.</p>`;
   if(!demo){
     const span=fixtures.length?`Il tuo elenco delle partite in programma va da ${day(fixtures[0].t)} a ${day(fixtures[fixtures.length-1].t)}.`:'Nei file caricati non ci sono partite in programma: manca fixtures.csv, oppure non contiene i 5 campionati.';
