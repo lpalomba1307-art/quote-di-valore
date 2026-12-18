@@ -124,7 +124,7 @@ function ingest(rows){
   }
   results=[];fixtures=[];
   for(const m of all.values()){
-    if(m.r.FTHG!==undefined&&m.r.FTAG!==undefined){m.hg=+m.r.FTHG;m.ag=+m.r.FTAG;results.push(m)}
+    if(m.r.FTHG!==undefined&&m.r.FTAG!==undefined){m.hg=+m.r.FTHG;m.ag=+m.r.FTAG;if(isFinite(m.hg)&&isFinite(m.ag))results.push(m)}
     else if(LEGHE[m.div]&&m.t>=Date.now()-2*DAY)fixtures.push(m);
   }
   results.sort((a,b)=>a.t-b.t);fixtures.sort((a,b)=>a.t-b.t);
@@ -149,7 +149,7 @@ function fit(ms,now){
       return ch===null||!isFinite(ch)?g:(1-alpha)*g+alpha*ch;
     };
     return{m,w:Math.pow(.5,(now-m.t)/DAY/hl),yh:mix(m.r.HxG,m.r.HST,m.hg),ya:mix(m.r.AxG,m.r.AST,m.ag)};
-  });
+  }).filter(d=>isFinite(d.w)&&isFinite(d.yh)&&isFinite(d.ya));
   for(const {m} of data)for(const n of [m.h,m.a]){
     T[n]||(T[n]={a:1,d:1.3,n:0});
     T[n].n++;T[n].div=m.div;
@@ -185,7 +185,7 @@ function fit(ms,now){
     x.ha[0]+=w*yh;x.ha[1]+=w*l;x.hd[0]+=w*ya;x.hd[1]+=w*u;x.hw+=w;
     y.aa[0]+=w*ya;y.aa[1]+=w*u;y.ad[0]+=w*yh;y.ad[1]+=w*l;y.aw+=w;
   }
-  const bo=([o,e],w)=>w>0&&e>0?(o+10*e/w)/(e+10*e/w):1;
+  const bo=([o,e],w)=>{const v=w>0&&e>0?(o+10*e/w)/(e+10*e/w):1;return isFinite(v)?v:1};
   for(const n of names){const x=S[n];T[n].B={ha:bo(x.ha,x.hw),hd:bo(x.hd,x.hw),aa:bo(x.aa,x.aw),ad:bo(x.ad,x.aw)}}
   let rho=0,best=-Infinity;
   for(let r=-.2;r<=.1001;r+=.01){
@@ -292,12 +292,12 @@ const CF={C:['HC','AC'],T:['HST','AST'],S:['HS','AS']};
 /* Angoli e tiri: media di squadra (fatti/subiti) rispetto alla media del campionato */
 function fitN(ms,now,hf,af){
   const hl=+$('hl').value,B={},T={},K=5;
-  const d=ms.filter(m=>m.r[hf]&&m.r[af]).map(m=>({m,w:Math.pow(.5,(now-m.t)/DAY/hl),y:+m.r[hf],z:+m.r[af]}));
+  const d=ms.filter(m=>m.r[hf]&&m.r[af]).map(m=>({m,w:Math.pow(.5,(now-m.t)/DAY/hl),y:+m.r[hf],z:+m.r[af]})).filter(x=>isFinite(x.w)&&isFinite(x.y)&&isFinite(x.z));
   for(const {m,w,y,z} of d){const b=B[m.div]||(B[m.div]={h:0,a:0,w:0});b.h+=w*y;b.a+=w*z;b.w+=w}
-  for(const k in B){B[k].h/=B[k].w;B[k].a/=B[k].w}
+  for(const k in B){B[k].h/=B[k].w;B[k].a/=B[k].w;if(!(B[k].h>0&&B[k].a>0))delete B[k]}
   const get=n=>T[n]||(T[n]={f:0,g:0,w:0,hf:0,hg:0,hw:0,af:0,ag:0,aw:0});
   for(const {m,w,y,z} of d){
-    const b=B[m.div],H=get(m.h),A=get(m.a);
+    const b=B[m.div];if(!b)continue;const H=get(m.h),A=get(m.a);
     H.f+=w*y/b.h;H.g+=w*z/b.a;A.f+=w*z/b.a;A.g+=w*y/b.h;H.w+=w;A.w+=w;
     H.hf+=w*y/b.h;H.hg+=w*z/b.a;H.hw+=w;A.af+=w*z/b.a;A.ag+=w*y/b.h;A.aw+=w;
   }
@@ -346,9 +346,15 @@ function hfLine(M,N,f){
   const v=(o,k)=>o&&o[k]?sg(o[k]):'n.d.',e=+$('hf').value;
   return `<p class="muted">Fattore casa ${esc(f.h)}: gol fatti ${sg(H.B.ha)}, gol subiti ${sg(H.B.hd)}, tiri in porta ${v(t[f.h],'bfH')}, angoli ${v(c[f.h],'bfH')}.<br>Fattore trasferta ${esc(f.a)}: gol fatti ${sg(A.B.aa)}, gol subiti ${sg(A.B.ad)}, tiri in porta ${v(t[f.a],'bfA')}, angoli ${v(c[f.a],'bfA')}.<br>Rispetto a ciò che prevede la forza generale della squadra. ${e?'Applicato con peso '+(e===1?'pieno':'moderato')+'.':'Non applicato (spento).'}</p>`;
 }
+const okP=P=>Object.values(P).every(Number.isFinite)&&P.G.every(r=>r.every(Number.isFinite));
+function diag(M,f){
+  const T=M.T,h=T[f.h],a=T[f.a],bad=Object.values(T).filter(t=>!(isFinite(t.a)&&isFinite(t.d))).length,H=typeof M.H==='number'?M.H:M.H[f.div];
+  return `Squadre con valori non validi: ${bad} su ${Object.keys(T).length}. Casa ${f.h}: attacco ${h.a}, difesa ${h.d}. Ospite ${f.a}: attacco ${a.a}, difesa ${a.d}. Vantaggio casa ${H}, rho ${M.rho}. Memoria ${$('hl').value}, tiri ${$('alpha').value}, casa/trasferta ${$('hf').value}.`;
+}
 let opList=[];
 function refresh(i){
   const {f,M,N}=opList[i],op=opinions[opKey(f)]||{},P=probs(M,f.h,f.a,f.div,adjOf(op));
+  if(!okP(P)){opList[i].bets=[];$('sug-'+i).innerHTML='';$('mk-'+i).innerHTML='<p class="sus">Il modello non riesce a stimare questa partita.</p><p class="muted">'+esc(diag(M,f))+'</p>';return}
   $('sug-'+i).innerHTML=suggestion(f,P,op);$('mk-'+i).innerHTML=marketsHtml(i,f,P,op,N);
 }
 function renderOpinions(next){
