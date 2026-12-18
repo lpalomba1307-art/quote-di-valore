@@ -125,7 +125,7 @@ function ingest(rows){
   results=[];fixtures=[];
   for(const m of all.values()){
     if(m.r.FTHG!==undefined&&m.r.FTAG!==undefined){m.hg=+m.r.FTHG;m.ag=+m.r.FTAG;results.push(m)}
-    else if(LEGHE[m.div]&&['B365H','AvgH','MaxH'].some(k=>m.r[k]))fixtures.push(m);
+    else if(LEGHE[m.div]&&m.t>=Date.now()-2*DAY)fixtures.push(m);
   }
   results.sort((a,b)=>a.t-b.t);fixtures.sort((a,b)=>a.t-b.t);
 }

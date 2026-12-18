@@ -1,8 +1,12 @@
 """Scarica risultati, partite in programma, quote e xG in dati/dati.csv."""
 import datetime as dt
 import io
+import os
+import re
 import time
+import unicodedata
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import requests
@@ -71,8 +75,90 @@ def aggiungi_xg(div, lega, partite):
                          on=["Date", "HomeTeam", "AwayTeam"], how="left")
 
 
+API = "https://api.football-data.org/v4"
+CODICI = {"SA": "I1", "PL": "E0", "FL1": "F1", "BL1": "D1", "PD": "SP1"}
+STOP = {"fc", "afc", "ac", "as", "cf", "ssc", "us", "rc", "rcd", "ud", "sd", "cd", "ca", "sc", "sv",
+        "vfb", "vfl", "tsg", "fsv", "cfc", "calcio", "club", "de", "di", "del", "la", "le"}
+# Nomi dell'API che il confronto automatico non riconosce (chiave = nome normalizzato)
+ALIAS = {"manchester city": "Man City", "manchester united": "Man United",
+         "wolverhampton wanderers": "Wolves", "nottingham forest": "Nott'm Forest",
+         "paris saint germain": "Paris SG", "internazionale milano": "Inter",
+         "atletico madrid": "Ath Madrid", "athletic": "Ath Bilbao", "espanyol": "Espanol", "espanyol barcelona": "Espanol",
+         "bayern munchen": "Bayern Munich", "borussia monchengladbach": "M'gladbach",
+         "saint etienne": "St Etienne", "stade rennais": "Rennes"}
+
+
+def norm(nome):
+    s = unicodedata.normalize("NFKD", nome).encode("ascii", "ignore").decode().lower()
+    s = re.sub(r"[^a-z0-9 ]", " ", s.replace("'", ""))
+    return [t for t in s.split() if t not in STOP and not t.isdigit()]
+
+
+def contiene(corto, lungo):
+    return bool(corto) and all(any(b.startswith(a) for b in lungo) for a in corto)
+
+
+def abbina(candidati, nomi):
+    """Nome usato da football-data.co.uk per una squadra dell'API; None se incerto."""
+    mappa = {" ".join(norm(n)): n for n in nomi}
+    for c in candidati:
+        k = " ".join(norm(c))
+        if ALIAS.get(k) in nomi:
+            return ALIAS[k]
+        if k in mappa:
+            return mappa[k]
+    for c in candidati:
+        t = norm(c)
+        trovati = [n for n in nomi if contiene(norm(n), t) or contiene(t, norm(n))]
+        if len(trovati) == 1:
+            return trovati[0]
+    import difflib
+    for c in candidati:
+        v = difflib.get_close_matches(" ".join(norm(c)), list(mappa), n=1, cutoff=0.85)
+        if v:
+            return mappa[v[0]]
+    return None
+
+
+def da_api(nomi, gia):
+    """Partite dei prossimi giorni da football-data.org (serve la chiave gratuita)."""
+    chiave = os.environ.get("FOOTBALL_DATA_API_KEY", "").strip()
+    if not chiave:
+        print("Nessuna chiave API: salto il calendario aggiuntivo.")
+        return []
+    righe = []
+    for codice, div in CODICI.items():
+        try:
+            r = requests.get(f"{API}/competitions/{codice}/matches", timeout=30,
+                             headers={"X-Auth-Token": chiave},
+                             params={"dateFrom": str(oggi), "dateTo": str(oggi + dt.timedelta(days=4))})
+            r.raise_for_status()
+            partite = r.json().get("matches", [])
+        except (requests.RequestException, ValueError) as errore:
+            print(f"  API {codice} non disponibile: {errore}")
+            time.sleep(7)
+            continue
+        for m in partite:
+            if m.get("status") not in ("SCHEDULED", "TIMED"):
+                continue
+            c, o = (abbina([s["name"], s.get("shortName") or ""], nomi[div])
+                    for s in (m["homeTeam"], m["awayTeam"]))
+            if not c or not o:
+                print("  nome non abbinato:", m["homeTeam"]["name"], "-", m["awayTeam"]["name"])
+                continue
+            if (div, c, o) in gia:
+                continue
+            ora = dt.datetime.fromisoformat(m["utcDate"].replace("Z", "+00:00")).astimezone(ZoneInfo("Europe/Rome"))
+            righe.append({"Div": div, "Date": ora.strftime("%d/%m/%Y"), "Time": ora.strftime("%H:%M"),
+                          "HomeTeam": c, "AwayTeam": o})
+        time.sleep(7)  # il piano gratuito ammette 10 richieste al minuto
+    print("Partite aggiunte dall'API:", len(righe))
+    return righe
+
+
 def main():
     pezzi = []
+    nomi = {}
     for div in list(PRINCIPALI) + SECONDE:
         stagioni = [leggi(f"{BASE}/mmz4281/{s}/{div}.csv") for s in STAGIONI]
         stagioni = [df for df in stagioni if df is not None]
@@ -82,6 +168,7 @@ def main():
             continue
         partite = pd.concat(stagioni, ignore_index=True)
         print(div, len(partite), "partite")
+        nomi[div] = set(partite["HomeTeam"]) | set(partite["AwayTeam"])
         if div in PRINCIPALI:
             try:
                 partite = aggiungi_xg(div, PRINCIPALI[div], partite)
@@ -94,6 +181,13 @@ def main():
         raise SystemExit("fixtures.csv non scaricato: mantengo il sito precedente.")
     prossime = prossime.drop(columns=["FTHG", "FTAG"], errors="ignore")
     pezzi.append(prossime[prossime["Div"].isin(PRINCIPALI)])
+    try:
+        gia = set(zip(prossime["Div"], prossime["HomeTeam"], prossime["AwayTeam"]))
+        extra = da_api(nomi, gia)
+        if extra:
+            pezzi.append(pd.DataFrame(extra))
+    except Exception as errore:  # il calendario aggiuntivo è facoltativo
+        print("Calendario API non disponibile:", errore)
 
     tutto = pd.concat(pezzi, ignore_index=True).reindex(columns=COLONNE)
     Path("sito/dati").mkdir(parents=True, exist_ok=True)
